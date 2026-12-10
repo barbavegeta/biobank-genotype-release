@@ -1,0 +1,46 @@
+# Simulated genotyping delivery. Every value here is a parameter of the simulation; nothing is drawn
+# without the seed. Plate numbers are 1-based. Rates are fractions.
+
+seed: 20261207
+
+layout:
+  n_plates: 10
+  participants_per_plate: 94          # + 1 technical replicate + control = 96 wells
+  plates_per_batch: 2                 # genotyping batch recorded in the manifest and QC metrics
+  control_sample: NA12878
+  control_well: H12
+  # fixed plate-to-chip mapping: columns 1-6 on the first 48-sample BeadChip, 7-12 on the second
+  chip_columns: [[1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12]]
+
+error_model:
+  # per-site missingness and discordance are taken from each array site's real Omni2.5-vs-WGS behaviour;
+  # per-sample missingness is resampled from the real per-sample Omni call rates.
+  site_discordance_prior_weight: 50   # shrink each site's discordance toward the class mean (pseudo-calls)
+  max_error_probability: 0.5
+  plate_missingness_lognormal_sd: 0.15  # mild plate-to-plate variation in missingness
+
+tga:
+  # Targeted gene amplification control probe value per sample (simulated; the manufacturer range is not
+  # public, so the range below is a stated assumption used consistently by the simulator and QC).
+  mean: 1.0
+  sd: 0.06
+  accepted_range: [0.7, 1.3]
+
+injections:
+  low_call_rate_samples:      {n: 6, call_rate_range: [0.90, 0.965]}
+  batch_effect_plate:         {plate: 4, missingness_multiplier: 3.0, error_multiplier: 4.0}
+  sex_mislabel:               {n: 6}                  # self-reported sex recorded as the opposite sex
+  missing_self_reported_sex:  {prefer_not_to_answer: 4, no_questionnaire: 4}
+  intersex:                   {n: 2}                  # never discordant under the policy
+  column_swap_plate:          {plate: 7, min_opposite_sex_pairs: 5}   # two adjacent columns of DNA swapped
+  replicate_low_concordance:  {plate: 2, discordance: 0.025}           # replicate alone fails (<99%)
+  replicate_and_control_low_concordance: {plate: 9, replicate_discordance: 0.025, control_discordance: 0.02}
+  tga_out_of_range:           {n: 4}
+  tga_plate_failure:          {plate: null, fraction_failed: 0.97}     # off unless a plate is given
+  ref_allele_swap_sites:      {n: 20}                  # sites where the lab VCF has REF/ALT swapped
+  withdrawals:                {n: 25, date: "2027-03-01"}
+
+ids:
+  barcode_prefix: LB          # lab sample barcodes, LB + 8 digits
+  participant_prefix: P       # biobank participant IDs, P + 7 digits
+  plate_prefix: PL

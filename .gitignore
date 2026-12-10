@@ -1,0 +1,18 @@
+# data and pipeline outputs never enter git
+data/
+results/
+work/
+.nextflow/
+.nextflow.log*
+reports/
+# restricted outputs (linkage, ground truth) live under results/ and are ignored with it
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+results_test/
+# local assistant notes (machine paths, working rules)
+CLAUDE.md

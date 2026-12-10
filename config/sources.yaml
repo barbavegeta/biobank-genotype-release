@@ -1,0 +1,119 @@
+# Raw inputs, downloaded by `biobank-release fetch` into data/raw/<dir>/ (one directory per source).
+# `md5` is the checksum published by the provider (see `md5_source`); entries without one get a
+# sha256 recorded on first download in data/raw/CHECKSUMS.tsv, and later runs verify against it.
+
+sources:
+  # --- 1000 Genomes 30x high-coverage phased panel (NYGC, GRCh38), Byrska-Bishop et al. Cell 2022 ---
+  - id: kgp_panel_chr20
+    dir: kgp_hc_panel
+    url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/20220422_3202_phased_SNV_INDEL_SV/1kGP_high_coverage_Illumina.chr20.filtered.SNV_INDEL_SV_phased_panel.vcf.gz
+    size: 687320087
+    md5: 34a9a5dbfb285e7eb9d1f2881953014b
+    md5_source: 20220804_manifest.txt (same directory)
+  - id: kgp_panel_chr20_tbi
+    dir: kgp_hc_panel
+    url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/20220422_3202_phased_SNV_INDEL_SV/1kGP_high_coverage_Illumina.chr20.filtered.SNV_INDEL_SV_phased_panel.vcf.gz.tbi
+    md5: 59a2ff0c589ca6b78f45a17304f2117e
+    md5_source: 20220804_manifest.txt (same directory)
+  - id: kgp_panel_chrX
+    dir: kgp_hc_panel
+    url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/20220422_3202_phased_SNV_INDEL_SV/1kGP_high_coverage_Illumina.chrX.filtered.SNV_INDEL_SV_phased_panel.v2.vcf.gz
+    size: 2661316034
+    md5: d2c80aa7b3bcb8f895f98fd5779fb448
+    md5_source: 20220804_manifest.txt (same directory)
+  - id: kgp_panel_chrX_tbi
+    dir: kgp_hc_panel
+    url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/20220422_3202_phased_SNV_INDEL_SV/1kGP_high_coverage_Illumina.chrX.filtered.SNV_INDEL_SV_phased_panel.v2.vcf.gz.tbi
+    md5: 6d4abec5fd7119e6f3152a640d758b13
+    md5_source: 20220804_manifest.txt (same directory)
+  - id: kgp_panel_readme
+    dir: kgp_hc_panel
+    url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/20220422_3202_phased_SNV_INDEL_SV/README_1kGP_phased_panel_110722.pdf
+
+  # --- 1000 Genomes sample metadata: sex, population, pedigree, published relationships ---
+  - id: kgp_pedigree
+    dir: kgp_metadata
+    url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/1kGP.3202_samples.pedigree_info.txt
+  - id: kgp_ped_population
+    dir: kgp_metadata
+    url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/20130606_g1k_3202_samples_ped_population.txt
+  - id: kgp_sample_info
+    dir: kgp_metadata
+    url: https://ftp-trace.ncbi.nlm.nih.gov/1000genomes/ftp/technical/working/20130606_sample_info/20130606_sample_info.txt
+    md5: 982337b0e4dd22e94056194b2a9a8127
+    md5_source: ftp/current.tree (1000 Genomes FTP root)
+  - id: kgp_related_individuals
+    dir: kgp_metadata
+    url: https://ftp-trace.ncbi.nlm.nih.gov/1000genomes/ftp/release/20130502/20140625_related_individuals.txt
+    md5: e00acf856194d3b015ce4c2571834383
+    md5_source: ftp/current.tree (1000 Genomes FTP root)
+  - id: kgp_data_reuse_readme
+    dir: kgp_metadata
+    url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/20200526_1000G_2504plus698_high_cov_data_reuse_README.txt
+
+  # --- Illumina HumanOmni2.5 genotypes released by the 1000 Genomes Project (GRCh37): array site list
+  #     and real array-vs-WGS error calibration. Only chr20 and chrX are read from it. ---
+  - id: kgp_omni25
+    dir: kgp_omni25
+    url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502/supporting/hd_genotype_chip/ALL.chip.omni_broad_sanger_combined.20140818.snps.genotypes.vcf.gz
+    size: 1331157654
+    md5: 620462f7d8ffc9b82e1fff90c3aecd37
+    md5_source: ftp/current.tree (1000 Genomes FTP root)
+  - id: kgp_omni25_tbi
+    dir: kgp_omni25
+    url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502/supporting/hd_genotype_chip/ALL.chip.omni_broad_sanger_combined.20140818.snps.genotypes.vcf.gz.tbi
+    md5: 6ef502084e49c61937a2b88077b1d53f
+    md5_source: ftp/current.tree (1000 Genomes FTP root)
+  - id: kgp_omni25_readme
+    dir: kgp_omni25
+    url: https://ftp-trace.ncbi.nlm.nih.gov/1000genomes/ftp/release/20130502/supporting/hd_genotype_chip/README_Omni25_2275samples_merge.txt
+
+  # --- UCSC liftOver chain, GRCh37 -> GRCh38 ---
+  - id: chain_hg19_to_hg38
+    dir: liftover
+    url: https://hgdownload.soe.ucsc.edu/goldenPath/hg19/liftOver/hg19ToHg38.over.chain.gz
+
+  # --- GIAB HG001 (NA12878) benchmark: v4.2.1 covers chr1-22, v3.3.2 is the latest HG001 release with chrX ---
+  - id: giab_v421_vcf
+    dir: giab_hg001_v4.2.1
+    url: https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/NA12878_HG001/latest/GRCh38/HG001_GRCh38_1_22_v4.2.1_benchmark.vcf.gz
+    size: 125932193
+    md5: ec61d76ad725d808e3a9e1c8acec402a
+    md5_source: latest/md5.in
+  - id: giab_v421_tbi
+    dir: giab_hg001_v4.2.1
+    url: https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/NA12878_HG001/latest/GRCh38/HG001_GRCh38_1_22_v4.2.1_benchmark.vcf.gz.tbi
+    md5: 476166561e6a486aee67d727dbd102ef
+    md5_source: latest/md5.in
+  - id: giab_v421_bed
+    dir: giab_hg001_v4.2.1
+    url: https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/NA12878_HG001/latest/GRCh38/HG001_GRCh38_1_22_v4.2.1_benchmark.bed
+    md5: e1ea90c830f981d29a46043eb618e7bf
+    md5_source: latest/md5.in
+  - id: giab_v332_vcf
+    dir: giab_hg001_v3.3.2
+    url: https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/NA12878_HG001/NISTv3.3.2/GRCh38/HG001_GRCh38_GIAB_highconf_CG-IllFB-IllGATKHC-Ion-10X-SOLID_CHROM1-X_v.3.3.2_highconf_PGandRTGphasetransfer.vcf.gz
+    size: 107068737
+    md5: f17011674693b7fe1a0d072dfa2cac09
+    md5_source: NISTv3.3.2/GRCh38/md5sum
+  - id: giab_v332_tbi
+    dir: giab_hg001_v3.3.2
+    url: https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/NA12878_HG001/NISTv3.3.2/GRCh38/HG001_GRCh38_GIAB_highconf_CG-IllFB-IllGATKHC-Ion-10X-SOLID_CHROM1-X_v.3.3.2_highconf_PGandRTGphasetransfer.vcf.gz.tbi
+    md5: 1fdfcc03986675ddaf713b75c841cab7
+    md5_source: NISTv3.3.2/GRCh38/md5sum
+  - id: giab_v332_bed
+    dir: giab_hg001_v3.3.2
+    url: https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/NA12878_HG001/NISTv3.3.2/GRCh38/HG001_GRCh38_GIAB_highconf_CG-IllFB-IllGATKHC-Ion-10X-SOLID_CHROM1-X_v.3.3.2_highconf_nosomaticdel_noCENorHET7.bed
+    md5: a085f0be5ef4c41389d15f943107000a
+    md5_source: NISTv3.3.2/GRCh38/md5sum
+
+  # --- GRCh38 reference used for the NYGC calls; only chr20 and chrX are fetched (byte ranges from the
+  #     .fai) and each sequence is checked against the M5 tag in the .dict ---
+  - id: grch38_chr20_chrX
+    dir: reference_grch38
+    type: fasta_contigs
+    url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/technical/reference/GRCh38_reference_genome/GRCh38_full_analysis_set_plus_decoy_hla.fa
+    fai_url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/technical/reference/GRCh38_reference_genome/GRCh38_full_analysis_set_plus_decoy_hla.fa.fai
+    dict_url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/technical/reference/GRCh38_reference_genome/GRCh38_full_analysis_set_plus_decoy_hla.dict
+    contigs: [chr20, chrX]
+    filename: GRCh38_chr20_chrX.fa

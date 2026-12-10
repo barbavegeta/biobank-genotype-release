@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NXF_VER: 26.04.6
+      NXF_ANSI_LOG: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.10"
+
+      - name: Python environment (locked)
+        run: |
+          uv python install 3.12.16
+          uv sync --locked
+
+      - name: Unit tests
+        run: uv run pytest
+
+      - name: Java for Nextflow
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Nextflow ${{ env.NXF_VER }}
+        run: |
+          curl -fsSL https://get.nextflow.io | bash
+          sudo mv nextflow /usr/local/bin/
+
+      - name: Build project container image
+        run: bin/build-images.sh
+
+      - name: Pipeline on the test profile
+        run: nextflow run . -profile test
+
+      - name: Stage runtime and peak memory
+        if: always()
+        run: uv run biobank-release trace-report --trace "$(ls -t results_test/pipeline_info/trace_*.tsv | head -1)" --out-prefix results_test/pipeline_info/stages
