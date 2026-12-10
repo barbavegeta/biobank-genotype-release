@@ -186,6 +186,54 @@ def _qc_score(args: argparse.Namespace) -> None:
         Path(args.out_dir))
 
 
+def _release_samples(args: argparse.Namespace) -> None:
+    import json
+
+    import pandas as pd
+
+    from .release import (chrom_lengths_from_fai, pvcf_header, release_samples, sample_file, sample_qc_metrics,
+                          tile_regions)
+
+    qc = pd.read_csv(args.sample_qc, sep="\t", dtype={"participant_id": str, "barcode": str})
+    wd = pd.read_csv(args.withdrawals, sep="\t", dtype={"participant_id": str})
+    rel, counts = release_samples(qc, wd, args.freeze_date)
+    out = Path(args.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    lengths = chrom_lengths_from_fai(Path(args.fai), args.chroms)
+    tile_regions(lengths, args.region_size_bp, args.release_id).to_csv(out / "regions.tsv", sep="\t", index=False)
+    pids = rel["participant_id"].tolist()
+    for chrom, length in lengths.items():
+        (out / f"pvcf_header_{chrom}.txt").write_text(
+            pvcf_header(chrom, length, pids, args.release_id, args.freeze_date))
+    (out / "barcodes.txt").write_text("".join(f"{b}\n" for b in rel["barcode"]))
+    rel[["barcode", "participant_id"]].to_csv(out / "release_wells.tsv", sep="\t", index=False)  # restricted
+    pd.DataFrame({"#IID": pids, "SEX": "NA"}).to_csv(out / "plink.psam", sep="\t", index=False)
+    (out / f"array_{args.release_id}.sample").write_text(sample_file(rel))
+    sample_qc_metrics(rel).to_csv(out / "sample_qc_metrics.tsv", sep="\t", index=False)
+    (out / "release_counts.json").write_text(json.dumps(counts, indent=1) + "\n")
+
+
+def _release_assemble(args: argparse.Namespace) -> None:
+    from .releasedocs import assemble
+
+    assemble(Path(args.out_dir), Path(args.regions), Path(args.staged_dir), Path(args.sample_file),
+             Path(args.metrics), Path(args.counts), Path(args.qc_summary), args.release_id, args.freeze_date,
+             args.policy_url, args.region_size_bp)
+
+
+def _release_validate(args: argparse.Namespace) -> None:
+    from .releasecheck import validate, write_report
+
+    report = validate(Path(args.release_dir), Path(args.dumps), Path(args.source_counts), Path(args.sample_qc),
+                      Path(args.withdrawals), args.freeze_date, Path(args.fai), args.chroms, args.release_id)
+    write_report(report, Path(args.out))
+    for name, check in report["checks"].items():
+        logging.info("%-12s %s%s", name, "PASS" if check["passed"] else "FAIL",
+                     "" if check["passed"] else f" ({check['n_failures']}): {check['failures'][:3]}")
+    if not report["passed"]:
+        sys.exit(1)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="biobank-release", description=__doc__)
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -277,6 +325,27 @@ def main(argv: list[str] | None = None) -> None:
     for a in ("sample-qc", "plate-qc", "truth-wells", "truth", "ingest-report", "out-dir"):
         p.add_argument(f"--{a}", required=True)
     p.set_defaults(func=_qc_score)
+
+    p = sub.add_parser("release-samples", help="released samples, regions, pVCF headers and sample files")
+    for a in ("sample-qc", "withdrawals", "freeze-date", "fai", "release-id", "out-dir"):
+        p.add_argument(f"--{a}", required=True)
+    p.add_argument("--chroms", nargs="+", default=["20", "X"])
+    p.add_argument("--region-size-bp", type=int, required=True)
+    p.set_defaults(func=_release_samples)
+
+    p = sub.add_parser("release-assemble", help="release layout, regional index, manifest, dictionary, notes")
+    for a in ("regions", "staged-dir", "sample-file", "metrics", "counts", "qc-summary", "release-id", "freeze-date",
+              "policy-url", "out-dir"):
+        p.add_argument(f"--{a}", required=True)
+    p.add_argument("--region-size-bp", type=int, required=True)
+    p.set_defaults(func=_release_assemble)
+
+    p = sub.add_parser("release-validate", help="validate an assembled release; exit 1 on any failure")
+    for a in ("release-dir", "dumps", "source-counts", "sample-qc", "withdrawals", "freeze-date", "fai", "release-id",
+              "out"):
+        p.add_argument(f"--{a}", required=True)
+    p.add_argument("--chroms", nargs="+", default=["20", "X"])
+    p.set_defaults(func=_release_validate)
 
     p = sub.add_parser("trace-report", help="runtime and peak memory per stage from a Nextflow trace")
     p.add_argument("--trace", required=True)
