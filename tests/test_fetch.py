@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from biobank_release import fetch
 from biobank_release.bgzf import write_bgzf
 
