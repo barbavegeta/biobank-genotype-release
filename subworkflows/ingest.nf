@@ -13,6 +13,7 @@ workflow INGEST {
     INGEST_REPORT(VERIFY_PLATE.out.check.collect(), HARMONISE.out.stats.collect())
 
     emit:
-    bcf    = HARMONISE.out.bcf
-    report = INGEST_REPORT.out
+    bcf       = HARMONISE.out.bcf
+    report    = INGEST_REPORT.out
+    reference = PREP_REFERENCE.out
 }

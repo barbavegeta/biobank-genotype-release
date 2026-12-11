@@ -34,4 +34,5 @@ workflow QC {
     emit:
     sample_qc = QC_RULES.out.sample_qc
     plate_qc  = QC_RULES.out.plate_qc
+    summary   = QC_RULES.out.summary
 }
