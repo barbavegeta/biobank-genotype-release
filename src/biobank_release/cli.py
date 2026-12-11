@@ -191,8 +191,8 @@ def _release_samples(args: argparse.Namespace) -> None:
 
     import pandas as pd
 
-    from .release import (chrom_lengths_from_fai, pvcf_header, release_samples, sample_file, sample_qc_metrics,
-                          tile_regions)
+    from .release import (chrom_lengths_from_fai, count_variants, pvcf_header, release_samples, sample_file,
+                          sample_qc_metrics, tile_regions)
 
     qc = pd.read_csv(args.sample_qc, sep="\t", dtype={"participant_id": str, "barcode": str})
     wd = pd.read_csv(args.withdrawals, sep="\t", dtype={"participant_id": str})
@@ -200,7 +200,10 @@ def _release_samples(args: argparse.Namespace) -> None:
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     lengths = chrom_lengths_from_fai(Path(args.fai), args.chroms)
-    tile_regions(lengths, args.region_size_bp, args.release_id).to_csv(out / "regions.tsv", sep="\t", index=False)
+    positions = pd.concat([pd.read_csv(f, sep="\t", header=None, names=["chrom", "pos"], dtype={"chrom": str})
+                           for f in args.positions], ignore_index=True)
+    regions = count_variants(tile_regions(lengths, args.region_size_bp, args.release_id), positions)
+    regions.to_csv(out / "regions.tsv", sep="\t", index=False)
     pids = rel["participant_id"].tolist()
     for chrom, length in lengths.items():
         (out / f"pvcf_header_{chrom}.txt").write_text(
@@ -329,6 +332,7 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("release-samples", help="released samples, regions, pVCF headers and sample files")
     for a in ("sample-qc", "withdrawals", "freeze-date", "fai", "release-id", "out-dir"):
         p.add_argument(f"--{a}", required=True)
+    p.add_argument("--positions", nargs="+", required=True, help="CHROM<TAB>POS of the delivered variants")
     p.add_argument("--chroms", nargs="+", default=["20", "X"])
     p.add_argument("--region-size-bp", type=int, required=True)
     p.set_defaults(func=_release_samples)

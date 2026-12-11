@@ -3,6 +3,7 @@ import pytest
 
 from biobank_release.release import (
     chrom_lengths_from_fai,
+    count_variants,
     pvcf_header,
     region_string,
     release_samples,
@@ -113,3 +114,9 @@ def test_pvcf_header_has_gt_contig_length_and_pids_only():
         '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">']
     assert h[-1].split("\t")[8:] == ["FORMAT", "P1", "P2"]
     assert not any("Command" in line for line in h)
+
+
+def test_variants_are_counted_into_the_region_holding_their_position():
+    bed = tile_regions({"20": 30, "X": 10}, 10, "r1")
+    pos = pd.DataFrame({"chrom": ["20", "20", "20", "X"], "pos": [1, 10, 11, 10]})
+    assert count_variants(bed, pos)["n_variants"].tolist() == [2, 1, 0, 1]

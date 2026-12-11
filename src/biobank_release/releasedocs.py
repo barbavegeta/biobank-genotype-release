@@ -90,7 +90,7 @@ def lay_out(release_dir: Path, regions: pd.DataFrame, staged: Path, sample_file:
     """Copy the regional genotype files and sample files from `staged` into the release directory layout."""
     for sub in ("pvcf", "bgen", "samples"):
         (release_dir / sub).mkdir(parents=True, exist_ok=True)
-    for region in regions["region"]:
+    for region in regions.loc[regions["n_variants"] > 0, "region"]:
         for ext in (".vcf.gz", ".vcf.gz.tbi"):
             shutil.copyfile(staged / f"{region}{ext}", release_dir / "pvcf" / f"{region}{ext}")
         for ext in (".bgen", ".bgen.bgi"):
@@ -101,12 +101,17 @@ def lay_out(release_dir: Path, regions: pd.DataFrame, staged: Path, sample_file:
 
 
 def region_index(release_dir: Path, regions: pd.DataFrame) -> pd.DataFrame:
-    """The regional BED index: coordinates, variant count and the two files holding each region."""
+    """The regional BED index: coordinates, variant count and the two files holding each region ('.' when the
+    region has no variants and so no files)."""
     rows = []
     for r in regions.itertuples(index=False):
-        hdr = read_bgen_header(release_dir / "bgen" / f"{r.region}.bgen")
+        bgen = release_dir / "bgen" / f"{r.region}.bgen"
+        if bgen.exists():
+            n, files = read_bgen_header(bgen).n_variants, (f"pvcf/{r.region}.vcf.gz", f"bgen/{r.region}.bgen")
+        else:
+            n, files = 0, (".", ".")
         rows.append({"#chrom": r.chrom, "start": r.start, "end": r.end, "region": r.region,
-                     "n_variants": hdr.n_variants, "pvcf": f"pvcf/{r.region}.vcf.gz", "bgen": f"bgen/{r.region}.bgen"})
+                     "n_variants": n, "pvcf": files[0], "bgen": files[1]})
     return pd.DataFrame(rows)
 
 
@@ -192,8 +197,9 @@ def data_dictionary(release_id: str, bgen: BgenHeader) -> pd.DataFrame:
         ("regions.bed", "#chrom, start, end", "BED", "Region coordinates: 0-based start, end exclusive. Regions tile "
          "each chromosome with no gaps or overlaps; a variant belongs to the region holding its POS."),
         ("regions.bed", "region", "string", "Region name, also the file name stem."),
-        ("regions.bed", "n_variants", "integer", "Variants in the region."),
-        ("regions.bed", "pvcf, bgen", "path", "Files holding the region, relative to the release root."),
+        ("regions.bed", "n_variants", "integer", "Variants in the region (0: the region has no files)."),
+        ("regions.bed", "pvcf, bgen", "path", "Files holding the region, relative to the release root; '.' for a "
+         "region with no variants."),
         ("manifest.tsv", "path", "path", "Every release file except the manifest, relative to the release root."),
         ("manifest.tsv", "file_type", "string", "pvcf, pvcf_index, bgen, bgen_index, sample, sample_qc_metrics, "
          "region_index or documentation."),
@@ -208,7 +214,9 @@ def data_dictionary(release_id: str, bgen: BgenHeader) -> pd.DataFrame:
 def release_notes(release_id: str, freeze_date: str, policy_url: str, region_bed: pd.DataFrame, counts: dict,
                   qc_summary: dict, bgen: BgenHeader, region_size_bp: int) -> str:
     th = qc_summary["thresholds"]
-    per_chrom = region_bed.groupby("#chrom", sort=False).agg(regions=("region", "size"), variants=("n_variants", "sum"))
+    per_chrom = region_bed.assign(has=region_bed["n_variants"] > 0).groupby("#chrom", sort=False).agg(
+        regions=("region", "size"), files=("has", "sum"), variants=("n_variants", "sum"))
+    n_empty = int((region_bed["n_variants"] == 0).sum())
     lines = [
         f"# Genotype array release {release_id}",
         "",
@@ -230,12 +238,15 @@ def release_notes(release_id: str, freeze_date: str, policy_url: str, region_bed
         "",
         "## Variants",
         "",
-        "| Chromosome | Regions | Variants |",
-        "|---|---|---|",
-        *[f"| {c} | {int(r.regions)} | {int(r.variants):,} |" for c, r in per_chrom.iterrows()],
+        "| Chromosome | Regions | Regional files | Variants |",
+        "|---|---|---|---|",
+        *[f"| {c} | {int(r.regions)} | {int(r.files)} | {int(r.variants):,} |" for c, r in per_chrom.iterrows()],
         "",
         f"Each chromosome is cut into regions of {region_size_bp / 1e6:g} Mb (the last one shorter); "
-        "`regions.bed` lists them. Multi-allelic sites are split into biallelic records, REF alleles match GRCh38, "
+        "`regions.bed` lists them"
+        + (f", including {n_empty} region{'s' if n_empty != 1 else ''} with no variants, which "
+           f"{'have' if n_empty != 1 else 'has'} no files" if n_empty else "")
+        + ". Multi-allelic sites are split into biallelic records, REF alleles match GRCh38, "
         "and variant IDs are `CHR:POS:REF:ALT`. No variant is filtered for allele frequency, missingness, "
         "Hardy-Weinberg equilibrium or any other statistic.",
         "",
@@ -282,7 +293,7 @@ def assemble(release_dir: Path, regions_bed: Path, staged: Path, sample_file: Pa
     lay_out(release_dir, regions, staged, sample_file, metrics, release_id, freeze_date)
     bed = region_index(release_dir, regions)
     bed.to_csv(release_dir / "regions.bed", sep="\t", index=False)
-    first_bgen = read_bgen_header(release_dir / bed["bgen"].iloc[0])
+    first_bgen = read_bgen_header(release_dir / bed.loc[bed["n_variants"] > 0, "bgen"].iloc[0])
     data_dictionary(release_id, first_bgen).to_csv(release_dir / "data_dictionary.tsv", sep="\t", index=False)
     notes = release_notes(release_id, freeze_date, policy_url, bed, json.loads(Path(counts).read_text()),
                           json.loads(Path(qc_summary).read_text()), first_bgen, region_size_bp)

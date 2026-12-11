@@ -59,8 +59,9 @@ def test_assembled_release_layout_and_region_index(tmp_path):
         *[f"bgen/array_r1_{r}.bgen{e}" for r in ("chr20_part01", "chr20_part02", "chrX_part01") for e in ("", ".bgi")],
     ])
     bed = pd.read_csv(out / "regions.bed", sep="\t", dtype={"#chrom": str})
-    assert bed["n_variants"].tolist() == [2, 1, 3]
-    assert bed["pvcf"].iloc[0] == "pvcf/array_r1_chr20_part01.vcf.gz"
+    assert bed["n_variants"].tolist() == [2, 1, 0, 3]
+    assert bed["pvcf"].tolist()[:3] == ["pvcf/array_r1_chr20_part01.vcf.gz", "pvcf/array_r1_chr20_part02.vcf.gz", "."]
+    assert bed["bgen"].iloc[2] == "."
 
 
 def test_manifest_checksums_and_counts(tmp_path):
@@ -80,7 +81,8 @@ def test_manifest_checksums_and_counts(tmp_path):
 def test_release_notes_take_their_numbers_from_the_inputs(tmp_path):
     notes = (_assemble(tmp_path) / "release_notes.md").read_text()
     assert "| **Participants released** | **3** |" in notes
-    assert "| 20 | 2 | 3 |" in notes and "| X | 1 | 3 |" in notes
+    assert "| 20 | 3 | 2 | 3 |" in notes and "| X | 1 | 1 | 3 |" in notes
+    assert "including 1 region with no variants, which has no files." in notes
     assert "female F < 0.5, male F > 0.8" in notes
     assert "regions of 1e-05 Mb" in notes
 
@@ -94,3 +96,16 @@ def test_data_dictionary_documents_every_released_file_type(tmp_path):
     metrics_fields = set(dd.loc[dd["file"].str.endswith("sample_qc_metrics.tsv"), "field"])
     assert metrics_fields == set(METRICS_COLUMNS)
     assert "BGEN v1.2, layout 2, zlib" in set(dd["type"])
+
+
+def test_assembly_works_when_the_first_region_has_no_variants(tmp_path):
+    staged = stage_release(tmp_path)
+    regions = pd.read_csv(tmp_path / "regions.tsv", sep="\t", dtype={"chrom": str})
+    empty_first = pd.concat([regions[regions["n_variants"] == 0], regions[regions["n_variants"] > 0]])
+    empty_first.to_csv(tmp_path / "regions.tsv", sep="\t", index=False)
+    out = tmp_path / "r1"
+    assemble(out, tmp_path / "regions.tsv", staged, tmp_path / "rel.sample", tmp_path / "metrics.tsv",
+             tmp_path / "counts.json", tmp_path / "qc_summary.json", "r1", "2026-12-01", "https://policy.example", 10)
+    bed = pd.read_csv(out / "regions.bed", sep="\t", dtype={"#chrom": str})
+    assert bed["n_variants"].tolist() == [0, 2, 1, 3]
+    assert "BGEN v1.2, layout 2, zlib" in (out / "data_dictionary.tsv").read_text()

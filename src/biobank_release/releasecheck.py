@@ -12,8 +12,9 @@ Checks
   eligibility  every released participant passed sample QC and had not withdrawn by the freeze; none is missing
   variants     IDs are CHR:POS:REF:ALT and unique; numeric chromosome notation (except X)
   regions      regions tile each chromosome from 0 to its length with no gaps or overlaps; every variant lies in its
-               region; per-chromosome totals equal the QC'd delivery
-  formats      pVCF has GT as its only FORMAT field and GRCh38 contig lengths; BGEN is v1.2 layout 2 with sample IDs
+               region; regions without variants have no files; per-chromosome totals equal the QC'd delivery
+  formats      pVCF has GT as its only FORMAT field, no INFO, QUAL '.', FILTER PASS and GRCh38 contig lengths;
+               BGEN is v1.2 layout 2 with sample IDs
   privacy      no lab barcode or 1000 Genomes sample ID appears in any release file or header
 """
 
@@ -137,6 +138,11 @@ def check_regions(release_dir: Path, dumps: Path, lengths: dict[str, int], sourc
         failures += [f"{chrom}: gap or overlap before {r}" for r in b["region"].iloc[1:][gaps]]
         total = 0
         for r in b.itertuples(index=False):
+            if r.n_variants == 0:
+                files = [f for d in ("pvcf", "bgen") for f in (release_dir / d).glob(f"{r.region}.*")]
+                if (r.pvcf, r.bgen) != (".", ".") or files:
+                    failures.append(f"{r.region}: empty region with files")
+                continue
             s = _sites(dumps, r.region)
             total += len(s)
             if len(s) != r.n_variants:
@@ -162,6 +168,11 @@ def check_formats(release_dir: Path, regions: list[str], dumps: Path, lengths: d
                 failures.append(f"{region}: contig {chrom} length {length}, GRCh38 has {lengths.get(chrom)}")
         if not contigs:
             failures.append(f"{region}: no contig lengths in the header")
+        if any(h.startswith("##INFO=") for h in header):
+            failures.append(f"{region}: INFO fields defined in the header")
+        columns = (dumps / f"{region}.pvcf.columns.txt").read_text().splitlines()
+        if columns != [".\tPASS\t."]:
+            failures.append(f"{region}: QUAL/FILTER/INFO values other than '. PASS .': {columns[:3]}")
         h = read_bgen_header(release_dir / "bgen" / f"{region}.bgen")
         if h.layout != 2 or h.sample_ids is None:
             failures.append(f"{region}: BGEN is not v1.2 layout 2 with sample identifiers")
@@ -207,7 +218,7 @@ def validate(release_dir: Path, dumps: Path, source_counts: Path, sample_qc: Pat
 
     lengths = chrom_lengths_from_fai(fai, chroms)
     bed = pd.read_csv(release_dir / "regions.bed", sep="\t", dtype={"#chrom": str})
-    regions = bed["region"].tolist()
+    regions = bed.loc[bed["n_variants"] > 0, "region"].tolist()   # regions with files
     counts = pd.read_csv(source_counts, sep="\t", header=None, names=["chrom", "n"], dtype={"chrom": str})
     qc = pd.read_csv(sample_qc, sep="\t", dtype={"participant_id": str, "barcode": str})
     wd = pd.read_csv(withdrawals, sep="\t", dtype={"participant_id": str})

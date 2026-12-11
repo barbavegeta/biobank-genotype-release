@@ -7,9 +7,10 @@ import struct
 
 import pandas as pd
 
-REGIONS = pd.DataFrame({"chrom": ["20", "20", "X"], "start": [0, 10, 0], "end": [10, 15, 8],
-                        "region": ["array_r1_chr20_part01", "array_r1_chr20_part02", "array_r1_chrX_part01"]})
-POSITIONS = {"array_r1_chr20_part01": [2, 7], "array_r1_chr20_part02": [11], "array_r1_chrX_part01": [3, 4, 8]}
+POSITIONS = {"array_r1_chr20_part01": [2, 7], "array_r1_chr20_part02": [11], "array_r1_chr20_part03": [],
+             "array_r1_chrX_part01": [3, 4, 8]}
+REGIONS = pd.DataFrame({"chrom": ["20", "20", "20", "X"], "start": [0, 10, 15, 0], "end": [10, 15, 25, 8],
+                        "region": list(POSITIONS), "n_variants": [len(p) for p in POSITIONS.values()]})
 
 
 def write_bgen(path, n_variants, ids, compression=1, layout=2):
@@ -44,7 +45,7 @@ def stage_release(tmp_path, ids=("P1", "P2", "P3")):
     staged = tmp_path / "staged"
     staged.mkdir()
     regions, positions = REGIONS, POSITIONS
-    for r in regions.itertuples():
+    for r in regions[regions["n_variants"] > 0].itertuples():
         write_vcf(staged / f"{r.region}.vcf.gz", r.chrom, positions[r.region], ids)
         (staged / f"{r.region}.vcf.gz.tbi").write_bytes(b"tbi")
         write_bgen(staged / f"{r.region}.bgen", len(positions[r.region]), list(ids))

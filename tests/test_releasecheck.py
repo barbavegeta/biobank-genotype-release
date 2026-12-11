@@ -7,7 +7,7 @@ from release_helpers import POSITIONS, REGIONS, stage_release
 from biobank_release.releasecheck import validate
 from biobank_release.releasedocs import assemble
 
-LENGTHS = {"20": 15, "X": 8}
+LENGTHS = {"20": 25, "X": 8}
 DIGEST = ("sha256\tn_variants\tn_hom_ref\tn_het\tn_hom_alt\tn_missing\tn_other\n"
           "{sha}\t{n}\t0\t{het}\t0\t0\t0\n")
 
@@ -21,7 +21,7 @@ def world(tmp_path):
              tmp_path / "counts.json", tmp_path / "qc_summary.json", "r1", "2026-12-01", "https://policy.example", 10)
     dumps = tmp_path / "dumps"
     dumps.mkdir()
-    for r in REGIONS.itertuples():
+    for r in REGIONS[REGIONS["n_variants"] > 0].itertuples():
         pos = POSITIONS[r.region]
         for kind in ("pvcf", "bgen", "source"):
             (dumps / f"{r.region}.{kind}.digest").write_text(DIGEST.format(sha="ab" * 32, n=len(pos), het=3 * len(pos)))
@@ -29,11 +29,12 @@ def world(tmp_path):
                                                                   for p in pos))
         for kind in ("pvcf", "bgen"):
             (dumps / f"{r.region}.{kind}.samples.txt").write_text("P1\nP2\nP3\n")
+        (dumps / f"{r.region}.pvcf.columns.txt").write_text(".\tPASS\t.\n")
         (dumps / f"{r.region}.pvcf.header.txt").write_text(
             f"##fileformat=VCFv4.2\n##contig=<ID={r.chrom},length={LENGTHS[r.chrom]},assembly=GRCh38>\n"
             "##FORMAT=<ID=GT,Number=1,Type=String,Description=\"Genotype\">\n")
     (tmp_path / "source_counts.tsv").write_text("20\t3\nX\t3\n")
-    (tmp_path / "ref.fa.fai").write_text("chr20\t15\t0\t60\t61\nchrX\t8\t0\t60\t61\n")
+    (tmp_path / "ref.fa.fai").write_text("chr20\t25\t0\t60\t61\nchrX\t8\t0\t60\t61\n")
     qc = pd.DataFrame({"barcode": ["LB1", "LB2", "LB3", "LB4", "LB5"],
                        "participant_id": ["P1", "P2", "P3", "P4", "NA12878"],
                        "is_participant": [True, True, True, True, False],
@@ -119,15 +120,27 @@ def test_a_variant_outside_its_region_or_a_lost_variant_fails(world):
 
 
 def test_regions_that_do_not_reach_the_chromosome_end_fail(world):
-    (world["tmp"] / "ref.fa.fai").write_text("chr20\t16\t0\t60\t61\nchrX\t8\t0\t60\t61\n")
+    (world["tmp"] / "ref.fa.fai").write_text("chr20\t26\t0\t60\t61\nchrX\t8\t0\t60\t61\n")
     failures = world["run"]()["checks"]["regions"]["failures"]
-    assert failures == ["20: regions span 0-15, chromosome is 0-16"]
+    assert failures == ["20: regions span 0-25, chromosome is 0-26"]
+
+
+def test_an_empty_region_with_files_fails(world):
+    (world["rel"] / "pvcf" / "array_r1_chr20_part03.vcf.gz").write_bytes(b"")
+    failures = world["run"]()["checks"]["regions"]["failures"]
+    assert failures == ["array_r1_chr20_part03: empty region with files"]
 
 
 def test_extra_format_fields_fail(world):
     h = world["dumps"] / "array_r1_chrX_part01.pvcf.header.txt"
     h.write_text(h.read_text() + "##FORMAT=<ID=GQ,Number=1,Type=Integer,Description=\"GQ\">\n")
     assert _failed(world["run"]()) == {"formats"}
+
+
+def test_info_fields_in_records_fail(world):
+    (world["dumps"] / "array_r1_chr20_part01.pvcf.columns.txt").write_text(".\tPASS\t.\n.\tPASS\tAC=3;AN=6\n")
+    failures = world["run"]()["checks"]["formats"]["failures"]
+    assert len(failures) == 1 and failures[0].startswith("array_r1_chr20_part01: QUAL/FILTER/INFO values other than")
 
 
 def test_a_lab_barcode_or_1000_genomes_id_anywhere_in_the_release_fails(world):

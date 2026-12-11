@@ -56,6 +56,16 @@ def tile_regions(lengths: dict[str, int], size_bp: int, release_id: str) -> pd.D
     return pd.DataFrame(rows, columns=["chrom", "start", "end", "region"])
 
 
+def count_variants(regions: pd.DataFrame, positions: pd.DataFrame) -> pd.DataFrame:
+    """Add each region's variant count (columns chrom, pos of the delivered variants). Regions with no variants
+    stay in the table with n_variants 0: they keep the chromosome tiled but get no files."""
+    counts = []
+    for r in regions.itertuples(index=False):
+        p = positions.loc[positions["chrom"] == r.chrom, "pos"]
+        counts.append(int(((p > r.start) & (p <= r.end)).sum()))
+    return regions.assign(n_variants=counts)
+
+
 def region_string(row: pd.Series) -> str:
     """bcftools/bgenix region for a BED row: 1-based, closed."""
     return f"{row['chrom']}:{row['start'] + 1}-{row['end']}"
