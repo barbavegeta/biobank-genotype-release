@@ -117,3 +117,9 @@ sources:
     dict_url: http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/technical/reference/GRCh38_reference_genome/GRCh38_full_analysis_set_plus_decoy_hla.dict
     contigs: [chr20, chrX]
     filename: GRCh38_chr20_chrX.fa
+
+  # --- Genetic map for phasing and imputation: Beagle's GRCh38 PLINK-format map (HapMap map of Auton,
+  #     lifted from GRCh37), from the Beagle website. Only no_chr_in_chrom_field/plink.chr{20,X}.GRCh38.map are read. ---
+  - id: beagle_genetic_maps
+    dir: beagle_maps
+    url: https://bochet.gcc.biostat.washington.edu/beagle/genetic_maps/plink.GRCh38.map.zip

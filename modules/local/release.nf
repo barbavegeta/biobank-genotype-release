@@ -1,5 +1,11 @@
-// Release build: per-region pVCF and BGEN files, sample files and documentation. The release is assembled in the
-// work directory and published only by RELEASE_VALIDATE, after every validation check has passed.
+// Release build: per-region pVCF and BGEN files, sample files and documentation. A release is given as
+// rel = [id: 'r1', freeze: '2026-12-01']. It is assembled in the work directory and published only by
+// RELEASE_VALIDATE, after every validation check has passed.
+//
+// Two ways to build a release:
+//   full rebuild   RELEASE_PVCF + RELEASE_BGEN: from the QC'd delivery
+//   incremental    RELEASE_UPDATE_PVCF + RELEASE_UPDATE_BGEN: from the previous published release, removing
+//                  participants who withdrew since (genotypes copied, never re-called or re-encoded)
 
 // Positions and record count of the QC'd delivery, per chromosome
 process RELEASE_SOURCE_SITES {
@@ -20,35 +26,39 @@ process RELEASE_SOURCE_SITES {
     """
 }
 
+// Released samples, regions, pVCF headers and sample files: small, so written afresh for every release
 process RELEASE_SAMPLES {
+    tag "${rel.id}"
     label 'python'
-    publishDir "${params.outdir}/restricted/release_${params.release_id}", mode: 'copy', pattern: 'release_wells.tsv'
+    publishDir path: { "${params.outdir}/restricted/release_${rel.id}" }, mode: 'copy', pattern: 'release_wells.tsv'
 
     input:
+    val rel
     path sample_qc
     path withdrawals
     path fai
     path positions
 
     output:
-    path 'regions.tsv',                       emit: regions
-    path 'barcodes.txt',                      emit: barcodes
-    path 'pvcf_header_*.txt',                 emit: headers
-    path 'plink.psam',                        emit: psam
-    path "array_${params.release_id}.sample", emit: sample_file
-    path 'sample_qc_metrics.tsv',             emit: metrics
-    path 'release_counts.json',               emit: counts
-    path 'release_wells.tsv'                  // barcode -> PID for the released wells (restricted)
+    path 'regions.tsv',                emit: regions
+    path 'barcodes.txt',               emit: barcodes
+    path 'pvcf_header_*.txt',          emit: headers
+    path 'plink.psam',                 emit: psam
+    path "array_${rel.id}.sample",     emit: sample_file
+    path 'sample_qc_metrics.tsv',      emit: metrics
+    path 'release_counts.json',        emit: counts
+    path 'release_wells.tsv'           // barcode -> PID for the released wells (restricted)
 
     script:
     """
     biobank-release release-samples --sample-qc ${sample_qc} --withdrawals ${withdrawals} --fai ${fai} \\
-        --positions ${positions} --freeze-date ${params.release_freeze} --release-id ${params.release_id} \\
+        --positions ${positions} --freeze-date ${rel.freeze} --release-id ${rel.id} \\
         --region-size-bp ${params.release_region_bp} --out-dir .
     """
 }
 
-// One region of the QC'd delivery: released wells in PID order, release header (PIDs, contig length, GT only)
+// Full rebuild of one region from the QC'd delivery: released wells in PID order under the release header
+// (PIDs, contig length, GT only). -I stops bcftools adding INFO/AC and INFO/AN when it drops samples.
 process RELEASE_PVCF {
     tag "${region}"
     label 'bcftools'
@@ -63,11 +73,11 @@ process RELEASE_PVCF {
 
     script:
     """
-    # -I: subsetting samples must not add INFO/AC and INFO/AN (the release header defines no INFO fields)
-    bcftools view --no-version -I -r ${span} --regions-overlap pos -S ${barcodes} ${bcf} -Oz -o body.vcf.gz
-    bcftools reheader -h pvcf_header_${chrom}.txt -o ${region}.vcf.gz body.vcf.gz
-    bcftools index -t ${region}.vcf.gz
-    rm body.vcf.gz
+    set -o pipefail
+    { cat pvcf_header_${chrom}.txt
+      bcftools view --no-version -H -I -r ${span} --regions-overlap pos -S ${barcodes} ${bcf}
+    } | bgzip -c > ${region}.vcf.gz
+    tabix -p vcf ${region}.vcf.gz
     """
 }
 
@@ -95,6 +105,53 @@ process RELEASE_BGEN {
     """
 }
 
+// Incremental update of one region: the previous release's pVCF without the samples that left, same text,
+// same compression, so a region rebuilt in full gives the same bytes
+process RELEASE_UPDATE_PVCF {
+    tag "${region}"
+    label 'bcftools'
+
+    input:
+    tuple val(region), val(chrom), val(start), val(end)
+    path previous, stageAs: 'previous'
+    path sample_file
+    path headers
+
+    output:
+    tuple val(region), path("${region}.vcf.gz"), path("${region}.vcf.gz.tbi")
+
+    script:
+    """
+    set -o pipefail
+    prev=\$(previous_region_file.sh previous ${chrom} ${start} ${end} pvcf)
+    tail -n +3 ${sample_file} | cut -d' ' -f1 > keep.txt
+    { cat pvcf_header_${chrom}.txt
+      bcftools view --no-version -H -I -S keep.txt \$prev
+    } | bgzip -c > ${region}.vcf.gz
+    tabix -p vcf ${region}.vcf.gz
+    """
+}
+
+// Incremental update of one region's BGEN: kept samples' stored probabilities copied byte for byte
+process RELEASE_UPDATE_BGEN {
+    tag "${region}"
+    label 'python'
+
+    input:
+    tuple val(region), val(chrom), val(start), val(end)
+    path previous, stageAs: 'previous'
+    path sample_file
+
+    output:
+    tuple val(region), path("${region}.bgen")
+
+    script:
+    """
+    prev=\$(previous_region_file.sh previous ${chrom} ${start} ${end} bgen)
+    biobank-release release-subset-bgen --src \$prev --dst ${region}.bgen --sample-file ${sample_file}
+    """
+}
+
 process RELEASE_BGI {
     tag "${region}"
     label 'bgenix'
@@ -112,9 +169,11 @@ process RELEASE_BGI {
 }
 
 process RELEASE_ASSEMBLE {
+    tag "${rel.id}"
     label 'python'
 
     input:
+    val rel
     path regions
     path regional, stageAs: 'staged/*'
     path sample_file
@@ -123,14 +182,14 @@ process RELEASE_ASSEMBLE {
     path qc_summary
 
     output:
-    path params.release_id
+    path "${rel.id}"
 
     script:
     """
     biobank-release release-assemble --regions ${regions} --staged-dir staged --sample-file ${sample_file} \\
-        --metrics ${metrics} --counts ${counts} --qc-summary ${qc_summary} --release-id ${params.release_id} \\
-        --freeze-date ${params.release_freeze} --policy-url '${params.policy_url}' \\
-        --region-size-bp ${params.release_region_bp} --out-dir ${params.release_id}
+        --metrics ${metrics} --counts ${counts} --qc-summary ${qc_summary} --release-id ${rel.id} \\
+        --freeze-date ${rel.freeze} --policy-url '${params.policy_url}' \\
+        --region-size-bp ${params.release_region_bp} --out-dir ${rel.id}
     """
 }
 
@@ -183,10 +242,13 @@ process RELEASE_DUMP_BGEN {
 
 // Publishes the release only if every check passes (a failed check exits 1 and stops the pipeline)
 process RELEASE_VALIDATE {
+    tag "${rel.id} -> ${publish_to}"
     label 'python'
-    publishDir "${params.outdir}/release", mode: 'copy'
+    publishDir path: { "${params.outdir}/${publish_to}" }, mode: 'copy'
 
     input:
+    val rel
+    val publish_to
     path release, stageAs: 'assembled'
     path dumps, stageAs: 'dumps/*'
     path counts, stageAs: 'counts/*'
@@ -195,15 +257,39 @@ process RELEASE_VALIDATE {
     path fai
 
     output:
-    path params.release_id,                    emit: release
-    path "validation_${params.release_id}.json", emit: report
+    path "${rel.id}",                  emit: release
+    path "validation_${rel.id}.json",  emit: report
 
     script:
     """
     cat counts/* > source_counts.tsv
     biobank-release release-validate --release-dir assembled --dumps dumps --source-counts source_counts.tsv \\
-        --sample-qc ${sample_qc} --withdrawals ${withdrawals} --freeze-date ${params.release_freeze} --fai ${fai} \\
-        --release-id ${params.release_id} --out validation_${params.release_id}.json
-    cp -rL assembled ${params.release_id}
+        --sample-qc ${sample_qc} --withdrawals ${withdrawals} --freeze-date ${rel.freeze} --fai ${fai} \\
+        --release-id ${rel.id} --out validation_${rel.id}.json
+    cp -rL assembled ${rel.id}
+    """
+}
+
+// Full rebuild against incremental update of the same release: bytes, then genotypes
+process RELEASE_COMPARE {
+    tag "${rel.id}"
+    label 'python'
+    publishDir "${params.outdir}/release", mode: 'copy'
+
+    input:
+    val rel
+    path full, stageAs: 'full/*'
+    path full_dumps, stageAs: 'full_dumps/*'
+    path incremental, stageAs: 'incremental/*'
+    path incremental_dumps, stageAs: 'incremental_dumps/*'
+
+    output:
+    path "compare_${rel.id}_full_vs_incremental.json"
+
+    script:
+    """
+    biobank-release release-compare --full full/${rel.id} --full-dumps full_dumps \\
+        --incremental incremental/${rel.id} --incremental-dumps incremental_dumps \\
+        --out compare_${rel.id}_full_vs_incremental.json
     """
 }

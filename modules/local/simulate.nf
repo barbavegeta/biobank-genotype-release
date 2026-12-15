@@ -16,6 +16,7 @@ process SIM_PLAN {
     path 'restricted/ground_truth/wells_truth.tsv', emit: wells
     path 'restricted/ground_truth/lab_sites.tsv',   emit: lab_sites
     path 'restricted/ground_truth/ground_truth.json', emit: truth
+    path 'restricted/linkage/participant_kgp_linkage.tsv', emit: linkage
     path 'restricted/**'
     path 'truth_samples.txt',                      emit: truth_samples
 

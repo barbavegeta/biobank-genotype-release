@@ -7,10 +7,16 @@ include { PREPARE                          } from './subworkflows/prepare'
 include { SIMULATE_PLAN; SIMULATE_DELIVERY } from './subworkflows/simulate'
 include { INGEST                           } from './subworkflows/ingest'
 include { QC                               } from './subworkflows/qc'
-include { RELEASE                          } from './subworkflows/release'
+include { RELEASE_INPUTS; RELEASE_BUILD as BUILD_R1; RELEASE_BUILD as BUILD_R2_FULL;
+          RELEASE_UPDATE as UPDATE_R2; RELEASE_CHECK as CHECK_R1; RELEASE_CHECK as CHECK_R2_FULL;
+          RELEASE_CHECK as CHECK_R2 } from './subworkflows/release'
+include { RELEASE_COMPARE                  } from './modules/local/release'
+include { RELEASE_SCALING                  } from './subworkflows/scaling'
+include { IMPUTE_RELEASE                   } from './subworkflows/impute'
+include { FORMAT_BENCHMARK                 } from './subworkflows/formats'
 
 def stageOrder() {
-    return ['prepare', 'plan', 'simulate', 'ingest', 'qc', 'release', 'all']
+    return ['prepare', 'plan', 'simulate', 'ingest', 'qc', 'release', 'next_release', 'impute', 'scaling', 'formats', 'all']
 }
 
 // true when the run continues at least as far as `stage`
@@ -39,6 +45,42 @@ workflow {
            PREPARE.out.reference_samples, INGEST.out.report, SIMULATE_PLAN.out.wells, SIMULATE_PLAN.out.ground_truth)
     }
     if (reaches('release')) {
-        RELEASE(INGEST.out.bcf, INGEST.out.reference, QC.out.sample_qc, QC.out.summary, SIMULATE_PLAN.out.biobank)
+        // first release: built in full from the QC'd delivery
+        r1 = channel.value([id: params.release_id, freeze: params.release_freeze])
+        RELEASE_INPUTS(INGEST.out.bcf, INGEST.out.reference, SIMULATE_PLAN.out.biobank)
+        fai = RELEASE_INPUTS.out.fai
+        withdrawals = RELEASE_INPUTS.out.withdrawals
+        BUILD_R1(r1, INGEST.out.bcf, fai, QC.out.sample_qc, QC.out.summary, withdrawals, RELEASE_INPUTS.out.positions)
+        CHECK_R1(r1, channel.value('release'), BUILD_R1.out.assembled, BUILD_R1.out.regions, INGEST.out.bcf,
+                 BUILD_R1.out.barcodes, fai, QC.out.sample_qc, withdrawals, RELEASE_INPUTS.out.counts)
+    }
+    if (reaches('next_release')) {
+        // next release after withdrawals, built both ways: incrementally from the published first release
+        // (published as the release) and in full (published separately, as the reference to compare against)
+        r2 = channel.value([id: params.next_release_id, freeze: params.next_release_freeze])
+        UPDATE_R2(r2, CHECK_R1.out.release, fai, QC.out.sample_qc, QC.out.summary, withdrawals,
+                  RELEASE_INPUTS.out.positions)
+        CHECK_R2(r2, channel.value('release'), UPDATE_R2.out.assembled, UPDATE_R2.out.regions, INGEST.out.bcf,
+                 UPDATE_R2.out.barcodes, fai, QC.out.sample_qc, withdrawals, RELEASE_INPUTS.out.counts)
+        BUILD_R2_FULL(r2, INGEST.out.bcf, fai, QC.out.sample_qc, QC.out.summary, withdrawals,
+                      RELEASE_INPUTS.out.positions)
+        CHECK_R2_FULL(r2, channel.value('release_full_rebuild'), BUILD_R2_FULL.out.assembled, BUILD_R2_FULL.out.regions,
+                      INGEST.out.bcf, BUILD_R2_FULL.out.barcodes, fai, QC.out.sample_qc, withdrawals,
+                      RELEASE_INPUTS.out.counts)
+        RELEASE_COMPARE(r2, CHECK_R2_FULL.out.release, CHECK_R2_FULL.out.dumps, CHECK_R2.out.release, CHECK_R2.out.dumps)
+    }
+    if (reaches('impute')) {
+        // the next release phased and imputed, then scored against the participants' true genotypes
+        IMPUTE_RELEASE(r2, CHECK_R2.out.release, PREPARE.out.panel, PREPARE.out.reference_samples,
+                       SIMULATE_PLAN.out.linkage)
+    }
+    if (reaches('scaling')) {
+        // how the cost of the next release grows with cohort size, built both ways
+        RELEASE_SCALING(INGEST.out.bcf, QC.out.sample_qc, BUILD_R1.out.barcodes, BUILD_R1.out.headers,
+                        BUILD_R1.out.regions, BUILD_R2_FULL.out.barcodes, BUILD_R2_FULL.out.headers)
+    }
+    if (reaches('formats')) {
+        // pVCF, BGEN, PGEN and VCF Zarr on the next release's benchmark region, at the same cohort sizes
+        FORMAT_BENCHMARK(RELEASE_SCALING.out.next_vcf, RELEASE_SCALING.out.span)
     }
 }

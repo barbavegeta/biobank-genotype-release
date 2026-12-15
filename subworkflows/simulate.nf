@@ -17,6 +17,7 @@ workflow SIMULATE_PLAN {
     truth_samples = SIM_PLAN.out.truth_samples
     biobank       = SIM_PLAN.out.biobank
     ground_truth  = SIM_PLAN.out.truth     // restricted: read only by QC scoring
+    linkage       = SIM_PLAN.out.linkage   // restricted: read only by imputation scoring
 }
 
 // The genotyping lab's delivery: one bgzipped single-sample VCF per well, per-plate QC report and checksums.
