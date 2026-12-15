@@ -1,0 +1,12 @@
+Sample	Family ID	Population	Population Description	Gender	Relationship	Unexpected Parent/Child 	Non Paternity	Siblings	Grandparents	Avuncular	Half Siblings	Unknown Second Order	Third Order	Other Comments
+HG00003								HG00004						
+HG00076								HG00077						
+HG00149								HG00150						
+HG00222								HG00223						
+HG00295								HG00296						
+HG00368								HG00369						
+HG00441								HG00442						
+HG00514								HG00515						
+HG00587								HG00588						
+HG00660								HG00661						
+HG00037												HG00072		

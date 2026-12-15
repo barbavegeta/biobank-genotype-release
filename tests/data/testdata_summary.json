@@ -1,0 +1,13 @@
+{
+ "seed": 7,
+ "n_samples": 733,
+ "n_founders": 622,
+ "n_trios": 101,
+ "panel_variants": {
+  "chr20": 3000,
+  "chrX": 3000
+ },
+ "omni_samples": 514,
+ "omni_ref_switched_sites": 115,
+ "multiallelic_sites": 4
+}

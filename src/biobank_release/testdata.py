@@ -10,6 +10,7 @@ pool, so there is linkage disequilibrium and population structure. Everything is
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -270,6 +271,20 @@ def generate(out: Path, seed: int = 7) -> dict:
         chain.append(f"chain 1000 chr{c37} {GRCH37_LEN[c37]} + 0 {size} {c38} {CONTIG_LEN[c38]} + {OFFSET} {OFFSET + size} {i}")
         chain.append(f"{size}\n")
     (d / "test.over.chain").write_text("\n".join(chain))
+
+    # ---------------- genetic maps: the Beagle map archive's layout, PLINK format (chrom . cM pos) ----------------
+    # A smooth synthetic rate around 1 cM/Mb over each test region (no random draws, so no other file changes)
+    d = out / "genetic_maps"
+    d.mkdir(exist_ok=True)
+    with zipfile.ZipFile(d / "plink.GRCh38.map.zip", "w", zipfile.ZIP_STORED) as z:
+        for chrom, (start, end, _) in REGIONS.items():
+            pos = np.arange(start - 100_000, end + 100_001, 10_000)
+            rate = 1.0 + 0.5 * np.sin(pos / 150_000)                    # cM per Mb
+            cm = np.concatenate([[0.0], np.cumsum(rate[1:] * np.diff(pos) / 1e6)])
+            c = chrom.removeprefix("chr")
+            text = "".join(f"{c} . {m:.6f} {p}\n" for m, p in zip(cm, pos))
+            info = zipfile.ZipInfo(f"no_chr_in_chrom_field/plink.{chrom}.GRCh38.map", date_time=(1980, 1, 1, 0, 0, 0))
+            z.writestr(info, text)
 
     summary = {"seed": seed, "n_samples": len(ids), "n_founders": len(founders), "n_trios": len(trios),
                "panel_variants": {c: len(v[0]) for c, v in panel_sites.items()}, "omni_samples": len(omni_samples),
