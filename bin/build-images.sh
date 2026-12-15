@@ -18,5 +18,16 @@ BGENIX_TAG="bgenix:1.1.7-$(sha256sum containers/bgenix/Dockerfile | cut -c1-12)"
 docker build -q -t "$BGENIX_TAG" -f containers/bgenix/Dockerfile containers/bgenix >/dev/null
 echo "built $BGENIX_TAG"
 
-printf "// Written by bin/build-images.sh: the images built from the current sources.\nparams.img_python = '%s'\nparams.img_bgenix = '%s'\n" \
-    "$TAG" "$BGENIX_TAG" > conf/image.config
+# Beagle with its bref3 converter, tagged with a hash of its Dockerfile
+BEAGLE_TAG="beagle:5.5_27Feb25.75f-$(sha256sum containers/beagle/Dockerfile | cut -c1-12)"
+docker build -q -t "$BEAGLE_TAG" -f containers/beagle/Dockerfile containers/beagle >/dev/null
+echo "built $BEAGLE_TAG"
+
+# format benchmark tools (one image, every package locked), tagged with a hash of its Dockerfile and lock file
+FORMATBENCH_TAG="formatbench:$(cat containers/formatbench/Dockerfile containers/formatbench/conda-linux-64.lock \
+    | sha256sum | cut -c1-12)"
+docker build -q -t "$FORMATBENCH_TAG" -f containers/formatbench/Dockerfile containers/formatbench >/dev/null
+echo "built $FORMATBENCH_TAG"
+
+printf "// Written by bin/build-images.sh: the images built from the current sources.\nparams.img_python = '%s'\nparams.img_bgenix = '%s'\nparams.img_beagle = '%s'\nparams.img_formatbench = '%s'\n" \
+    "$TAG" "$BGENIX_TAG" "$BEAGLE_TAG" "$FORMATBENCH_TAG" > conf/image.config
