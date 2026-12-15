@@ -14,5 +14,6 @@ __pycache__/
 dist/
 build/
 results_test/
+results_azure/
 # local assistant notes (machine paths, working rules)
 CLAUDE.md
