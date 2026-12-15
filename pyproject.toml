@@ -17,6 +17,7 @@ biobank-release = "biobank_release.cli:main"
 [dependency-groups]
 dev = [
     "pytest==9.2.0",
+    "zarr==3.4.2",
 ]
 
 [build-system]

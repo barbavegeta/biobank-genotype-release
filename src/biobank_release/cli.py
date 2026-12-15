@@ -237,6 +237,177 @@ def _release_validate(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def _release_subset_bgen(args: argparse.Namespace) -> None:
+    from .bgensubset import subset_bgen
+
+    keep = [line.split()[0] for line in Path(args.sample_file).read_text().splitlines()[2:]]
+    stats = subset_bgen(Path(args.src), Path(args.dst), keep)
+    logging.info("%s: %d variants, %d -> %d samples", args.src, stats["variants"], stats["samples_in"],
+                 stats["samples_out"])
+
+
+def _release_compare(args: argparse.Namespace) -> None:
+    from .releasecompare import compare, write_comparison
+
+    report = compare(Path(args.full), Path(args.full_dumps), Path(args.incremental), Path(args.incremental_dumps))
+    write_comparison(report, Path(args.out))
+
+
+def _scaling_samples(args: argparse.Namespace) -> None:
+    import pandas as pd
+
+    from .scaling import scale_samples
+
+    wells = pd.read_csv(args.sample_qc, sep="\t", usecols=["barcode"])["barcode"].tolist()
+    releases = {name: (Path(getattr(args, f"{name}_barcodes")).read_text().split(),
+                       Path(getattr(args, f"{name}_header")).read_text().splitlines(keepends=True))
+                for name in ("previous", "next")}
+    counts = scale_samples(wells, releases, args.copies, args.seed, Path(args.out_dir))
+    logging.info("cohort x%d: %s", args.copies, counts)
+
+
+def _scaling_compare(args: argparse.Namespace) -> None:
+    import json
+
+    from .scaling import compare_builds
+
+    row = compare_builds(args.copies, Path(args.full_vcf), Path(args.full_bgen), Path(args.incremental_vcf),
+                         Path(args.incremental_bgen))
+    Path(args.out).write_text(json.dumps(row, indent=1) + "\n")
+
+
+def _scaling_summary(args: argparse.Namespace) -> None:
+    import json
+
+    import pandas as pd
+
+    from .scaling import summarise
+
+    times = pd.concat([pd.read_csv(f, sep="\t", names=["copies", "release", "path", "step", "repeat", "seconds"])
+                       for f in args.times], ignore_index=True)
+    compares = pd.DataFrame([json.loads(Path(f).read_text()) for f in args.compares])
+    cohorts = pd.DataFrame([json.loads(Path(f).read_text()) for f in args.cohorts])
+    per_step, summary = summarise(times, compares, cohorts, args.region)
+    per_step.to_csv(args.out_prefix + "_per_step.tsv", sep="\t", index=False)
+    Path(args.out_prefix + ".json").write_text(json.dumps(summary, indent=1) + "\n")
+
+
+def _impute_score(args: argparse.Namespace) -> None:
+    import json
+
+    import pandas as pd
+
+    from .impute import read_sample_file, score_chromosome
+
+    samples = read_sample_file(Path(args.sample_file))
+    link = pd.read_csv(args.linkage, sep="\t", usecols=["participant_id", "superpop"])
+    samples = samples.merge(link, left_on="pid", right_on="participant_id", how="left", validate="1:1")
+    if samples["superpop"].isna().any():
+        raise SystemExit("released participants without a linkage entry")
+    result, table = score_chromosome(args.chrom, Path(args.dosage), Path(args.variants), Path(args.truth),
+                                     Path(args.reference_ac), samples)
+    Path(args.out_prefix + ".json").write_text(json.dumps(result, indent=1) + "\n")
+    table.to_csv(args.out_prefix + ".variants.tsv.gz", sep="\t", index=False)
+    logging.info("chr%s: %s", args.chrom, result["counts"])
+
+
+def _impute_score_summary(args: argparse.Namespace) -> None:
+    import json
+
+    from .impute import summarise_scores
+    from .imputeplots import accuracy_by_maf, calibration
+
+    out = Path(args.out_dir)
+    s = summarise_scores([Path(f) for f in args.sums], [Path(f) for f in args.variants])
+    tables = s.pop("_tables")
+    r = args.release_id
+    tables["aggregate_r2"].to_csv(out / f"imputation_r2_by_maf_{r}.tsv", sep="\t", index=False)
+    tables["calibration_by_dr2"].to_csv(out / f"imputation_calibration_by_dr2_{r}.tsv", sep="\t", index=False)
+    tables["calibration_by_maf"].to_csv(out / f"imputation_calibration_by_maf_{r}.tsv", sep="\t", index=False)
+    (out / f"imputation_accuracy_{r}.json").write_text(json.dumps(s, indent=1) + "\n")
+    accuracy_by_maf(tables["aggregate_r2"], s["participants"], out / f"imputation_r2_by_maf_{r}.png")
+    calibration(tables["calibration_by_dr2"], out / f"imputation_calibration_{r}.png")
+
+
+def _impute_write_bgen(args: argparse.Namespace) -> None:
+    from .impute import read_sample_file, write_bgen
+
+    order = Path(args.order).read_text().split()
+    counts = write_bgen(Path(args.gp), Path(args.ds), Path(args.variants), order,
+                        read_sample_file(Path(args.sample_file)), Path(args.out))
+    logging.info("%s: %s", args.out, counts)
+
+
+def _impute_assemble(args: argparse.Namespace) -> None:
+    from .impute import assemble
+
+    counts = assemble(Path(args.staged_dir), [Path(f) for f in args.stats], [Path(f) for f in args.beagle_logs],
+                      [Path(f) for f in args.reference_ac], Path(args.release_dir), args.release_id, args.freeze_date,
+                      args.seed, args.threads, Path(args.out_dir))
+    logging.info("imputed %s: %s", args.release_id, counts["per_chromosome"])
+
+
+def _impute_validate(args: argparse.Namespace) -> None:
+    import json
+
+    from .impute import validate
+
+    report = validate(Path(args.imputed_dir), [Path(f) for f in args.dosage], [Path(f) for f in args.readback],
+                      Path(args.release_dir), args.release_id)
+    Path(args.out).write_text(json.dumps(report, indent=1) + "\n")
+    for name, c in report["checks"].items():
+        logging.info("%s: %s", name, "passed" if c["passed"] else f"FAILED {c['failures'][:3]}")
+    if not report["passed"]:
+        sys.exit(1)
+
+
+def _formats_tasks(args: argparse.Namespace) -> None:
+    from .formatbench import make_tasks
+
+    tasks = make_tasks(Path(args.vcf), args.copies, args.span, args.window_bp, args.samples, args.seed,
+                       Path(args.out_dir))
+    logging.info("cohort x%d: %s", args.copies, tasks)
+
+
+def _formats_check(args: argparse.Namespace) -> None:
+    import json
+
+    from .formatbench import FORMATS, QUERIES, check_answers
+
+    answers = {(f, q): Path(args.answers_dir) / f"{f}_{q}.out" for f in FORMATS for q in QUERIES}
+    result = check_answers(Path(args.tasks_dir), answers)
+    Path(args.out).write_text(json.dumps(result, indent=1) + "\n")
+    for q, per_format in result["agree"].items():
+        logging.info("%s: %s", q, per_format)
+    if not result["all_agree"]:
+        sys.exit(1)
+
+
+def _formats_summary(args: argparse.Namespace) -> None:
+    import json
+
+    import pandas as pd
+
+    from .formatbench import TIME_COLUMNS, summarise
+    from .formatplots import queries, size_and_conversion
+
+    times = pd.concat([pd.read_csv(f, sep="\t", names=TIME_COLUMNS) for f in args.times], ignore_index=True)
+    sizes = pd.concat([pd.read_csv(f, sep="\t", names=["copies", "format", "bytes", "files"]) for f in args.sizes],
+                      ignore_index=True)
+    checks = [json.loads(Path(f).read_text()) for f in args.checks]
+    per_op, summary = summarise(times, sizes, checks, args.region)
+    out, r = Path(args.out_dir), args.release_id
+    out.mkdir(parents=True, exist_ok=True)
+    per_op.to_csv(out / f"formats_{r}_per_operation.tsv", sep="\t", index=False)
+    (out / f"formats_{r}.json").write_text(json.dumps(summary, indent=1) + "\n")
+    size_rows = pd.DataFrame([{"samples": c["samples"], "format": f, "bytes_per_genotype": v["bytes_per_genotype"]}
+                              for c in summary["cohorts"] for f, v in c["formats"].items()])
+    note = (f"{summary['region']}: {summary['cohorts'][0]['variants']:,} variants; the smallest cohort is the "
+            f"release's own file. Single-threaded tools, warm page cache, median of {summary['repeats']} runs.")
+    size_and_conversion(per_op, size_rows, note, out / f"formats_size_{r}.png")
+    queries(per_op, note, out / f"formats_queries_{r}.png")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="biobank-release", description=__doc__)
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -350,6 +521,89 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument(f"--{a}", required=True)
     p.add_argument("--chroms", nargs="+", default=["20", "X"])
     p.set_defaults(func=_release_validate)
+
+    p = sub.add_parser("release-subset-bgen", help="remove samples from a release BGEN without re-encoding")
+    for a in ("src", "dst", "sample-file"):
+        p.add_argument(f"--{a}", required=True)
+    p.set_defaults(func=_release_subset_bgen)
+
+    p = sub.add_parser("release-compare", help="compare a full rebuild and an incremental update of a release")
+    for a in ("full", "full-dumps", "incremental", "incremental-dumps", "out"):
+        p.add_argument(f"--{a}", required=True)
+    p.set_defaults(func=_release_compare)
+
+    p = sub.add_parser("scaling-samples", help="sample lists for a cohort of k copies of the delivery")
+    for a in ("sample-qc", "previous-barcodes", "previous-header", "next-barcodes", "next-header", "out-dir"):
+        p.add_argument(f"--{a}", required=True)
+    p.add_argument("--copies", type=int, required=True)
+    p.add_argument("--seed", type=int, required=True)
+    p.set_defaults(func=_scaling_samples)
+
+    p = sub.add_parser("scaling-compare", help="compare the next release's two builds at one cohort size")
+    for a in ("full-vcf", "full-bgen", "incremental-vcf", "incremental-bgen", "out"):
+        p.add_argument(f"--{a}", required=True)
+    p.add_argument("--copies", type=int, required=True)
+    p.set_defaults(func=_scaling_compare)
+
+    p = sub.add_parser("scaling-summary", help="timings of both builds across cohort sizes")
+    p.add_argument("--times", nargs="+", required=True)
+    p.add_argument("--compares", nargs="+", required=True)
+    p.add_argument("--cohorts", nargs="+", required=True)
+    p.add_argument("--region", required=True)
+    p.add_argument("--out-prefix", required=True)
+    p.set_defaults(func=_scaling_summary)
+
+    p = sub.add_parser("impute-score", help="accuracy of one imputed chromosome against the true genotypes")
+    for a in ("chrom", "dosage", "variants", "truth", "reference-ac", "linkage", "sample-file", "out-prefix"):
+        p.add_argument(f"--{a}", required=True)
+    p.set_defaults(func=_impute_score)
+
+    p = sub.add_parser("impute-score-summary", help="imputation accuracy and calibration tables and figures")
+    p.add_argument("--sums", nargs="+", required=True)
+    p.add_argument("--variants", nargs="+", required=True)
+    for a in ("release-id", "out-dir"):
+        p.add_argument(f"--{a}", required=True)
+    p.set_defaults(func=_impute_score_summary)
+
+    p = sub.add_parser("impute-write-bgen", help="BGEN v1.2 (8 bits, unphased) from Beagle's genotype probabilities")
+    for a in ("gp", "ds", "variants", "order", "sample-file", "out"):
+        p.add_argument(f"--{a}", required=True)
+    p.set_defaults(func=_impute_write_bgen)
+
+    p = sub.add_parser("impute-assemble", help="lay out the imputed release with manifest, dictionary and notes")
+    for a in ("staged-dir", "release-dir", "release-id", "freeze-date", "out-dir"):
+        p.add_argument(f"--{a}", required=True)
+    for a in ("stats", "beagle-logs", "reference-ac"):
+        p.add_argument(f"--{a}", nargs="+", required=True)
+    p.add_argument("--seed", type=int, required=True)
+    p.add_argument("--threads", type=int, required=True)
+    p.set_defaults(func=_impute_assemble)
+
+    p = sub.add_parser("impute-validate", help="validate the imputed release; exits 1 on any failure")
+    for a in ("imputed-dir", "release-dir", "release-id", "out"):
+        p.add_argument(f"--{a}", required=True)
+    p.add_argument("--dosage", nargs="+", required=True)
+    p.add_argument("--readback", nargs="+", required=True)
+    p.set_defaults(func=_impute_validate)
+
+    p = sub.add_parser("formats-tasks", help="format benchmark: the three queries for one cohort and their answers")
+    for a in ("vcf", "span", "out-dir"):
+        p.add_argument(f"--{a}", required=True)
+    for a in ("copies", "window-bp", "samples", "seed"):
+        p.add_argument(f"--{a}", type=int, required=True)
+    p.set_defaults(func=_formats_tasks)
+
+    p = sub.add_parser("formats-check", help="format benchmark: every format's answers; exits 1 on any mismatch")
+    for a in ("tasks-dir", "answers-dir", "out"):
+        p.add_argument(f"--{a}", required=True)
+    p.set_defaults(func=_formats_check)
+
+    p = sub.add_parser("formats-summary", help="format benchmark: sizes, timings and memory across cohort sizes")
+    for a in ("times", "sizes", "checks"):
+        p.add_argument(f"--{a}", nargs="+", required=True)
+    for a in ("region", "release-id", "out-dir"):
+        p.add_argument(f"--{a}", required=True)
+    p.set_defaults(func=_formats_summary)
 
     p = sub.add_parser("trace-report", help="runtime and peak memory per stage from a Nextflow trace")
     p.add_argument("--trace", required=True)
