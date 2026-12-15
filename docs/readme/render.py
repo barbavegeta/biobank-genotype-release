@@ -369,8 +369,20 @@ def run_cost_values(v: dict) -> None:
     stages = RES / "pipeline_info" / "stages_clean_run_per_stage.tsv"
     if stages.exists():
         s = pd.read_csv(stages, sep="\t")
-        v["table:local_run"] = table(["Stage", "Tasks", "Task time (min)", "Peak memory (GB)"], [
-            [r.stage, n(r.tasks), f(r.total_task_wall_s / 60, 1), f(r.peak_rss_gb, 1)] for r in s.itertuples()])
+        trace = pd.read_csv(RES / "pipeline_info" / "trace_clean_run.tsv", sep="\t")
+        if not trace["status"].eq("COMPLETED").all():
+            sys.exit("the clean run's trace has tasks that did not complete first time (cached, failed or retried)")
+        elapsed = pd.to_datetime(trace["complete"]).max() - pd.to_datetime(trace["submit"]).min()
+        hours, minutes = divmod(round(elapsed.total_seconds() / 60), 60)
+        local = re.search(r"local\s*\{([^}]*)\}", (ROOT / "nextflow.config").read_text()).group(1)
+        cpus = re.search(r"executor\.cpus\s*=\s*(\d+)", local).group(1)
+        mem = re.search(r"executor\.memory\s*=\s*(\d+)\.GB", local).group(1)
+        v["table:local_run"] = (
+            f"The whole pipeline ran in {hours} h {minutes:02d} min ({n(len(trace))} tasks), with Nextflow allowed "
+            f"{cpus} CPUs and {mem} GB of memory. Task time is the sum over a stage's tasks, which overlap:\n\n"
+            + table(["Stage", "Tasks", "Task time (min)", "Peak memory of one task (GB)"], [
+                [f"`{r.stage}`", n(r.tasks), f(r.total_task_wall_s / 60, 1), f(r.peak_rss_gb, 1)]
+                for r in s.itertuples()]))
     else:
         v["table:local_run"] = pending("one uninterrupted run from an empty work directory on the laptop, "
                                        "whose trace gives each stage's runtime and peak memory.")
