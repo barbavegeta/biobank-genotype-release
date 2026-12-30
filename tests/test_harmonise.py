@@ -1,4 +1,5 @@
 """Step 3 rules on small fixtures, run with the pipeline's own scripts in the pinned bcftools container."""
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -15,7 +16,8 @@ COMP = {"A": "T", "C": "G", "G": "C", "T": "A"}
 
 
 def _run(workdir: Path, cmd: str) -> str:
-    r = subprocess.run(["docker", "run", "--rm", "-u", "1000:1000", "-v", f"{workdir}:/w", "-v", f"{ROOT / 'bin'}:/bin_project",
+    r = subprocess.run(["docker", "run", "--rm", "-u", f"{os.getuid()}:{os.getgid()}", "-v", f"{workdir}:/w",
+                        "-v", f"{ROOT / 'bin'}:/bin_project",
                         "-w", "/w", IMG, "sh", "-c", f"export PATH=/bin_project:$PATH; {cmd}"],
                        capture_output=True, text=True)
     if r.returncode:
