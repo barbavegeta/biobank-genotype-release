@@ -25,7 +25,7 @@ It answers five questions, each with numbers the pipeline wrote:
 - **Release 1:** 716 participants, 106,954 variants, 12 regional files in each of pVCF and BGEN (47.7 MB). 8 of 8 validation checks pass.
 - **Release 2:** after 25 withdrawals, 695 participants. The incremental update gives pVCF files byte-identical to a full rebuild, and BGEN files genotype-identical. It costs 1.5–1.7× the full rebuild's time at every cohort size tested.
 - **Imputation:** Beagle 5.5 imputes 1,479,761 chr20 and 2,550,808 chrX variants. Its quality score (DR2) correlates 0.78 with the true accuracy on chr20, and it is optimistic in the middle of its range.
-- **Formats:** VCF Zarr is the smallest on disk and PGEN the fastest for every query. Pulling a few participants out of a pVCF costs 13.5× more for a 16× larger cohort.
+- **Formats:** VCF Zarr is the smallest on disk and PGEN the fastest for region and sample queries. Pulling a few participants out of a pVCF costs 13.5× more for a 16× larger cohort.
 
 ## Sources and the release policy
 
@@ -327,7 +327,7 @@ variants), at the release's own 695 participants and on the scaling cohorts up t
 
 - **pVCF** is the universal exchange format. A region or single-variant lookup goes straight through the tabix index and stays fast. Pulling out a few participants is its worst case: every genotype must be decompressed and parsed, so a cohort 16× larger makes it 13.5× slower (3.84 s at 11,120). It needs the least memory (11 MiB at most), because it streams.
 - **BGEN** is what most genome-wide association tools read. Its index makes region and variant extraction fast, but a sample subset still decodes every variant block. It has a fixed cost per variant, so it is the largest format for a small cohort. Its bytes per genotype fall as the cohort grows: 8.2× the bytes for 16× the participants, against 14.0× for pVCF, so it is smaller than pVCF from 5,560 participants.
-- **PGEN** is the fastest on every query and the cheapest to write (0.010 s per million genotypes, against 0.036 for BGEN). It is smaller than either release format, and its sample subset stays near-flat (0.12 s at 11,120). For anyone working in PLINK 2, it is the format to convert to.
+- **PGEN** is the fastest for a region or a few samples, level with pVCF and BGEN for a single variant, and the cheapest to write (0.010 s per million genotypes, against 0.036 for BGEN). It is smaller than either release format, and its sample subset stays near-flat (0.12 s at 11,120). For anyone working in PLINK 2, it is the format to convert to.
 - **VCF Zarr** is the smallest on disk at every size. It is the costliest to write: 0.253 s per million genotypes, 7× BGEN at 11,120 participants. Every query pays about 0.5 s to start Python and its libraries, so for a one-off command-line lookup it is the slowest. Its strength is reading only the chunks a query touches, in parallel and from object storage. With the default chunks of 10,000 samples, skipping samples starts to pay only above 10,000 participants. The store is 210 files, not one, which matters on file systems and object stores, and its queries use up to 213 MiB.
 
 **As the cohort grows**
