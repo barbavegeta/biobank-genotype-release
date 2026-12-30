@@ -343,7 +343,26 @@ variants), at the release's own 695 participants and on the scaling cohorts up t
 **Local.** Every stage on one laptop (WSL2), from an empty work directory, with runtime and
 peak memory per stage from the Nextflow trace:
 
-> **Pending:** one uninterrupted run from an empty work directory on the laptop, whose trace gives each stage's runtime and peak memory.
+The whole pipeline ran in 2 h 22 min (414 tasks), with Nextflow allowed 12 CPUs and 11 GB of memory. 5 attempts at timed benchmark tasks were discarded because their repeats disagreed, and the pipeline ran those tasks again; the elapsed time includes the discarded attempts, the task time does not. Task time is the sum over a stage's tasks, which overlap:
+
+| Stage | Tasks | Task time (min) | Peak memory of one task (GB) |
+| --- | ---: | ---: | ---: |
+| `IMPUTE_RELEASE` | 33 | 104.6 | 8.0 |
+| `INGEST` | 36 | 10.4 | 0.2 |
+| `PREPARE` | 14 | 24.3 | 4.4 |
+| `SIMULATE_DELIVERY` | 26 | 13.6 | 1.8 |
+| `SIMULATE_PLAN` | 1 | 0.1 | 0.1 |
+| `QC` | 10 | 3.9 | 0.9 |
+| `RELEASE_INPUTS` | 2 | 0.1 | 0.0 |
+| `BUILD_R2_FULL` | 38 | 1.7 | 0.1 |
+| `BUILD_R1` | 38 | 1.8 | 0.1 |
+| `UPDATE_R2` | 38 | 1.8 | 0.1 |
+| `RELEASE_SCALING` | 56 | 17.8 | 0.9 |
+| `CHECK_R2_FULL` | 25 | 9.3 | 0.1 |
+| `CHECK_R1` | 25 | 7.5 | 0.1 |
+| `FORMAT_BENCHMARK` | 46 | 15.2 | 0.9 |
+| `CHECK_R2` | 25 | 7.4 | 0.1 |
+| `RELEASE_COMPARE` | 1 | 0.0 | 0.0 |
 
 **Cloud.** The `azurebatch` profile runs the same pipeline on Azure Batch, with inputs, work files and results in
 Azure Blob storage:

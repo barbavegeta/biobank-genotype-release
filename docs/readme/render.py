@@ -370,16 +370,25 @@ def run_cost_values(v: dict) -> None:
     if stages.exists():
         s = pd.read_csv(stages, sep="\t")
         trace = pd.read_csv(RES / "pipeline_info" / "trace_clean_run.tsv", sep="\t")
-        if not trace["status"].eq("COMPLETED").all():
-            sys.exit("the clean run's trace has tasks that did not complete first time (cached, failed or retried)")
+        # The only failures allowed are timed tasks whose repeats disagreed (exit 3, bin/bench_repeat.sh) and whose
+        # retry completed; the text below states how many there were.
+        done = trace[trace["status"].eq("COMPLETED")]
+        redone = trace[~trace["status"].eq("COMPLETED")]
+        retried = redone["status"].eq("FAILED") & redone["exit"].astype(str).eq("3") & redone["name"].isin(done["name"])
+        if not retried.all():
+            sys.exit("the clean run's trace has tasks that were cached, or failed other than as a retried timing")
+        discarded = (
+            f" {n(len(redone))} attempts at timed benchmark tasks were discarded because their repeats disagreed, and "
+            "the pipeline ran those tasks again; the elapsed time includes the discarded attempts, the task time "
+            "does not." if len(redone) else "")
         elapsed = pd.to_datetime(trace["complete"]).max() - pd.to_datetime(trace["submit"]).min()
         hours, minutes = divmod(round(elapsed.total_seconds() / 60), 60)
         local = re.search(r"local\s*\{([^}]*)\}", (ROOT / "nextflow.config").read_text()).group(1)
         cpus = re.search(r"executor\.cpus\s*=\s*(\d+)", local).group(1)
         mem = re.search(r"executor\.memory\s*=\s*(\d+)\.GB", local).group(1)
         v["table:local_run"] = (
-            f"The whole pipeline ran in {hours} h {minutes:02d} min ({n(len(trace))} tasks), with Nextflow allowed "
-            f"{cpus} CPUs and {mem} GB of memory. Task time is the sum over a stage's tasks, which overlap:\n\n"
+            f"The whole pipeline ran in {hours} h {minutes:02d} min ({n(len(done))} tasks), with Nextflow allowed "
+            f"{cpus} CPUs and {mem} GB of memory.{discarded} Task time is the sum over a stage's tasks, which overlap:\n\n"
             + table(["Stage", "Tasks", "Task time (min)", "Peak memory of one task (GB)"], [
                 [f"`{r.stage}`", n(r.tasks), f(r.total_task_wall_s / 60, 1), f(r.peak_rss_gb, 1)]
                 for r in s.itertuples()]))
